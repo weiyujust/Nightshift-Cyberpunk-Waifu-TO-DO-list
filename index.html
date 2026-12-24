@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="color-scheme" content="dark">
+  <title>Night Shift</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="loading">
+  <div class="app">
+    <header class="titlebar">
+      <div class="brand pywebview-drag-region">
+        <span class="led pywebview-drag-region"></span>
+        <span class="logo pywebview-drag-region">NIGHT SHIFT</span>
+      </div>
+      <div class="dragfill pywebview-drag-region"></div>
+      <div class="winbtns">
+        <button id="pin" type="button" class="win on" aria-pressed="true" aria-label="Stays on top" title="Stays on top">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 1h4v4.2l2.2 2.1V9H9v6H7V9H3.8V7.3L6 5.2z"/></svg>
+        </button>
+        <button id="min" type="button" class="win" aria-label="Minimize" title="Minimize">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 12h10v2H3z"/></svg>
+        </button>
+        <button id="close" type="button" class="win close" aria-label="Close" title="Close">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.2 2.2h2l2.8 3.6 2.8-3.6h2L8.9 7.9l4.1 5.9h-2L8 9.9l-3 3.9h-2l4.1-5.9z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <section class="hero">
+      <button class="portrait-wrap" id="portrait-wrap" type="button" aria-label="Switch character">
+        <div class="sprite">
+          <img class="face idle open show" src="assets/portrait-idle.jpg" alt="" draggable="false">
+          <img class="face idle shut" src="assets/portrait-blink.jpg" alt="" draggable="false">
+          <img class="face smile open" src="assets/portrait-smile.jpg" alt="" draggable="false">
+          <img class="face smile shut" src="assets/portrait-smile-blink.jpg" alt="" draggable="false">
+        </div>
+      </button>
+      <div class="speech pywebview-drag-region">
+        <p id="who" class="who pywebview-drag-region">Portrait:</p>
+        <p id="line" class="pywebview-drag-region" aria-live="polite">Quiet night.</p>
+        <p id="sub" class="sub pywebview-drag-region">Add the first order.</p>
+      </div>
+    </section>
+
+    <nav class="tabs" role="tablist">
+      <button id="tab-open" class="tab active" type="button" role="tab" aria-selected="true">OPEN <span id="count-open">0</span></button>
+      <button id="tab-done" class="tab" type="button" role="tab" aria-selected="false">DONE <span id="count-done">0</span></button>
+    </nav>
+
+    <div id="list" class="list" role="list"></div>
+
+    <div class="bootbar">
+      <button id="boot" type="button" class="boot" aria-pressed="false" aria-label="Does not open when the computer starts">AUTO OFF</button>
+      <span class="boot-lamp" aria-hidden="true"></span>
+      <span id="boot-note" class="boot-note">Bar stays dark</span>
+    </div>
+    <form id="composer" class="composer" autocomplete="off">
+      <input id="input" size="1" maxlength="240" placeholder="Add a task" aria-label="New task" spellcheck="false">
+      <button id="add" type="submit">ADD</button>
+    </form>
+    <div id="grip" class="grip" title="Drag to resize"></div>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
