@@ -20,7 +20,7 @@
   let onTop = true;
   let autostart = true;
   let characters = [];
-  let characterId = "portrait";
+  let characterId = "ori";
   let lineOverride = null;
   let lineTimer = 0;
 
@@ -68,7 +68,8 @@
     const shown = lineOverride || state;
     lineEl.textContent = shown.line;
     subEl.textContent = shown.sub;
-    portrait.classList.toggle("pleased", state.pleased);
+    const smiling = lineOverride ? !!lineOverride.pleased : state.pleased;
+    portrait.classList.toggle("pleased", smiling);
     showFace();
   }
 
@@ -108,7 +109,7 @@
   }
 
   function useCast(list, selected) {
-    characters = Array.isArray(list) && list.length ? list : [packCharacter("portrait")];
+    characters = Array.isArray(list) && list.length ? list : [packCharacter("ori")];
     characterId = selected && characters.some(function (character) { return character.id === selected; })
       ? selected
       : characters[0].id;
@@ -159,14 +160,41 @@
     }, wait);
   }
 
-  function flash(line, sub) {
-    lineOverride = { line, sub };
+  const QUIPS = {
+    add: [
+      ["On the tab.", "I'll keep that cold."],
+      ["Noted.", "Another one for the rail."],
+      ["Coming right up.", "Don't let it sit."],
+      ["Got it.", "Written where I can see it."],
+    ],
+    finish: [
+      ["Down the hatch.", "That one's done."],
+      ["Clean glass.", "Nice work."],
+      ["Tab's lighter.", "One less on the rail."],
+      ["There we go.", "You can breathe."],
+    ],
+    drop: [
+      ["Spilled it.", "Gone. No charge."],
+      ["Wiped.", "Pretend it never landed."],
+      ["Scratch that.", "Some orders walk out."],
+      ["Dumped.", "Not every drink gets served."],
+    ],
+  };
+
+  function flash(line, sub, smile) {
+    lineOverride = { line: line, sub: sub, pleased: !!smile };
     renderSpeech();
     window.clearTimeout(lineTimer);
     lineTimer = window.setTimeout(function () {
       lineOverride = null;
       renderSpeech();
-    }, 1600);
+    }, 2200);
+  }
+
+  function say(kind) {
+    const lines = QUIPS[kind];
+    const pair = lines[Math.floor(Math.random() * lines.length)];
+    flash(pair[0], pair[1], true);
   }
 
   function applyPin() {
@@ -311,7 +339,7 @@
     const apply = function () {
       task.done = finishing;
       task.finished = finishing ? Date.now() : null;
-      if (finishing) flash("Poured.", "Moved to done.");
+      if (finishing) say("finish");
       else flash("Back in the queue.", "Still open.");
       render();
       persist();
@@ -328,7 +356,7 @@
     const row = listEl.querySelector('[data-id="' + CSS.escape(id) + '"]');
     const apply = function () {
       tasks = tasks.filter(function (task) { return task.id !== id; });
-      flash("Scratched.", "Off the board.");
+      say("drop");
       render();
       persist();
     };
@@ -376,7 +404,7 @@
 
   function clearDone() {
     tasks = tasks.filter(function (task) { return !task.done; });
-    flash("Receipts tossed.", "Done list is empty.");
+    say("drop");
     render();
     persist();
   }
@@ -394,8 +422,7 @@
     });
     input.value = "";
     tab = "open";
-    lineOverride = null;
-    flash("Noted.", "Added to the open list.");
+    say("add");
     render();
     persist();
   });
@@ -512,9 +539,10 @@
     document.body.classList.remove("loading");
     if (preview) {
       if (preview === "shut") autostart = false;
-      useCast([packCharacter("portrait"), packCharacter("ori")], preview === "ori" ? "ori" : "portrait");
+      useCast([packCharacter("Nina"), packCharacter("ori")], preview === "ori" ? "ori" : "Nina");
       seedPreview();
       render();
+      if (preview === "smile") say("finish");
       return;
     }
     const api = bridge();
