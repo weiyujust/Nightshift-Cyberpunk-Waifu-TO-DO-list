@@ -444,6 +444,151 @@ def place_on_screen() -> None:
     log(f"placed at {x},{y} scale {scale:.2f} work {work.left},{work.top},{work.right},{work.bottom}")
 
 
+class PROCESSENTRY32W(ctypes.Structure):
+    _fields_ = [
+        ("dwSize", ctypes.c_ulong),
+        ("cntUsage", ctypes.c_ulong),
+        ("th32ProcessID", ctypes.c_ulong),
+        ("th32DefaultHeapID", ctypes.c_void_p),
+        ("th32ModuleID", ctypes.c_ulong),
+        ("cntThreads", ctypes.c_ulong),
+        ("th32ParentProcessID", ctypes.c_ulong),
+        ("pcPriClassBase", ctypes.c_long),
+        ("dwFlags", ctypes.c_ulong),
+        ("szExeFile", ctypes.c_wchar * 260),
+    ]
+
+
+_LEAVING = False
+SHUTDOWN_HOOKS: list = []
+
+
+def _prepare_shutdown() -> None:
+    """Hear about shutdown before WebView2, and skip the retry screen.
+
+    The browser process stays at the default level 0x280. Matching that level
+    lets Windows tear it down while this process is still disposing the
+    control, which is what leaves a program on the shutdown screen.
+    """
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.SetProcessShutdownParameters.argtypes = [ctypes.c_uint, ctypes.c_uint]
+    kernel.SetProcessShutdownParameters.restype = ctypes.c_bool
+    if not kernel.SetProcessShutdownParameters(0x3FF, 0x0001):
+        log(f"shutdown priority failed: {ctypes.get_last_error()}")
+
+
+def _webview_descendant_pids(root: int) -> list[int]:
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateToolhelp32Snapshot.argtypes = [ctypes.c_ulong, ctypes.c_ulong]
+    kernel.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
+    kernel.Process32FirstW.argtypes = [ctypes.c_void_p, ctypes.POINTER(PROCESSENTRY32W)]
+    kernel.Process32FirstW.restype = ctypes.c_bool
+    kernel.Process32NextW.argtypes = [ctypes.c_void_p, ctypes.POINTER(PROCESSENTRY32W)]
+    kernel.Process32NextW.restype = ctypes.c_bool
+    kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+    kernel.CloseHandle.restype = ctypes.c_bool
+    snap = kernel.CreateToolhelp32Snapshot(0x00000002, 0)
+    if not snap or snap == ctypes.c_void_p(-1).value:
+        return []
+    entry = PROCESSENTRY32W()
+    entry.dwSize = ctypes.sizeof(PROCESSENTRY32W)
+    children: dict[int, list[int]] = {}
+    names: dict[int, str] = {}
+    try:
+        if kernel.Process32FirstW(snap, ctypes.byref(entry)):
+            while True:
+                pid = int(entry.th32ProcessID)
+                parent = int(entry.th32ParentProcessID)
+                children.setdefault(parent, []).append(pid)
+                names[pid] = entry.szExeFile
+                if not kernel.Process32NextW(snap, ctypes.byref(entry)):
+                    break
+    finally:
+        kernel.CloseHandle(snap)
+    found = []
+    stack = list(children.get(root, []))
+    while stack:
+        pid = stack.pop()
+        stack.extend(children.get(pid, []))
+        if names.get(pid, "").lower() == "msedgewebview2.exe":
+            found.append(pid)
+    return found
+
+
+def _end_process() -> None:
+    global _LEAVING
+    if _LEAVING:
+        return
+    _LEAVING = True
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.argtypes = [ctypes.c_ulong, ctypes.c_bool, ctypes.c_ulong]
+    kernel.OpenProcess.restype = ctypes.c_void_p
+    kernel.TerminateProcess.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+    kernel.TerminateProcess.restype = ctypes.c_bool
+    kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+    kernel.CloseHandle.restype = ctypes.c_bool
+    for pid in _webview_descendant_pids(os.getpid()):
+        handle = kernel.OpenProcess(0x0001, False, pid)
+        if handle:
+            kernel.TerminateProcess(handle, 0)
+            kernel.CloseHandle(handle)
+    log("exit")
+    os._exit(0)
+
+
+def _is_windows_shutdown(args) -> bool:
+    reason = getattr(args, "CloseReason", None)
+    if str(reason) == "WindowsShutDown":
+        return True
+    try:
+        return int(reason) == 3
+    except (TypeError, ValueError):
+        return False
+
+
+def _end_after_reply() -> None:
+    # Let the shutdown query return "yes" before this process disappears.
+    time.sleep(0.2)
+    _end_process()
+
+
+def _install_shutdown_hook() -> None:
+    """Exit on the shutdown close, before WebView2 disposal runs."""
+    if WINDOW is None or getattr(WINDOW, "native", None) is None:
+        return
+    form = WINDOW.native
+
+    def on_closing(sender, args) -> None:
+        try:
+            if not _is_windows_shutdown(args):
+                return
+            log("shutdown close")
+            args.Cancel = False
+            threading.Thread(target=_end_after_reply, daemon=True).start()
+        except Exception:
+            log(traceback.format_exc())
+
+    def subscribe() -> None:
+        try:
+            form.FormClosing += on_closing
+            SHUTDOWN_HOOKS.append(on_closing)
+            log("shutdown hook on")
+        except Exception:
+            log(traceback.format_exc())
+
+    try:
+        if form.InvokeRequired:
+            from System import Action
+
+            delegate = Action(subscribe)
+            SHUTDOWN_HOOKS.append(delegate)
+            form.BeginInvoke(delegate)
+        else:
+            subscribe()
+    except Exception:
+        log(traceback.format_exc())
+
+
 def main() -> None:
     global STATE, WINDOW
     DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -451,6 +596,10 @@ def main() -> None:
     if not claim_single_instance():
         log("already running")
         return
+    try:
+        _prepare_shutdown()
+    except Exception:
+        log(traceback.format_exc())
 
     try:
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("NightShift.Todo")
@@ -508,6 +657,7 @@ def main() -> None:
             place_on_screen()
             api.remember_bounds()
             _apply_topmost(bool(STATE.get("on_top", True)))
+            _install_shutdown_hook()
         except Exception:
             log(traceback.format_exc())
 
